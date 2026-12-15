@@ -14,25 +14,40 @@ def appletAid = 'A0:00:00:01:51:41:43:4C:00'
 def packageVersion = '0.1'
 
 // Java Card target, select with -Pjavacard=<version>. SDKs come from the oracle_javacard_sdks git submodule.
-def javacardVersion = (findProperty('javacard') ?: '3.0.4').toString()
+//
+// All 3.x targets are built with the latest Oracle SDK (3.2.0, which needs JDK 17+ to run) using its -target option,
+// as recommended by Oracle. Java Card 2.2.1 still needs the old 2.2.1 SDK.
+def latestSdk = 'jc320v26.1_kit'
+def sdk3 = { String version ->
+    [kit       : latestSdk,
+     api       : "lib/api_classic-${version}.jar",
+     // the 3.2.0 SDK converter accepts class files up to Java 8
+     source    : '1.8', target: '1.8',
+     mainClass : 'com.sun.javacard.converter.Main',
+     classpath : ['lib/tools.jar', 'lib/json.jar', 'lib/jctasks_tools.jar', 'lib/commons-cli-1.11.0.jar'],
+     // API export files are bundled in tools.jar
+     exports   : [],
+     javaRuntime: 17,
+     extraArgs : ['-target', version]]
+}
 def javacardSdks = [
         '2.2.1': [kit       : 'jc221_kit',
                   api       : 'lib/api.jar',
                   // the 2.2.1 converter only accepts JDK 1.1 - 1.3 class files
                   source    : '1.3', target: '1.1',
                   mainClass : 'com.sun.javacard.converter.Converter',
-                  classpath : ['lib/converter.jar', 'lib/offcardverifier.jar']],
-        '3.0.4': [kit       : 'jc304_kit',
-                  api       : 'lib/api_classic.jar',
-                  // the 3.0.4 converter accepts class files up to Java 6
-                  source    : '1.6', target: '1.6',
-                  mainClass : 'com.sun.javacard.converter.Main',
-                  // same order as bin/converter.bat
-                  classpath : ['lib/api_classic.jar', 'lib/jctasks.jar', 'lib/tools.jar', 'lib/commons-logging-1.1.jar',
-                               'lib/commons-httpclient-3.0.jar', 'lib/commons-codec-1.3.jar', 'lib/commons-cli-1.0.jar',
-                               'lib/bcel-5.2.jar', 'lib/asm-all-3.1.jar', 'lib/api_classic_annotations.jar',
-                               'lib/ant-contrib-1.0b3.jar']],
+                  classpath : ['lib/converter.jar', 'lib/offcardverifier.jar'],
+                  exports   : ['api_export_files'],
+                  javaRuntime: 8,
+                  extraArgs : []],
+        '3.0.4': sdk3('3.0.4'),
+        '3.0.5': sdk3('3.0.5'),
+        '3.1.0': sdk3('3.1.0'),
+        '3.2.0': sdk3('3.2.0'),
 ]
+def javacardAliases = ['3.1': '3.1.0', '3.2': '3.2.0']
+def javacardVersion = (findProperty('javacard') ?: '3.0.4').toString()
+javacardVersion = javacardAliases.get(javacardVersion, javacardVersion)
 def sdk = javacardSdks[javacardVersion]
 if (sdk == null) {
     throw new GradleException("Unsupported -Pjavacard=${javacardVersion}, use one of ${javacardSdks.keySet()}")
@@ -50,7 +65,7 @@ def gpCommand = (findProperty('gp') ?: 'gp').toString().trim().split(/\s+/).toLi
 // Compilation
 // ---------------------------------------------------------------------------------------------------------------------
 
-// The Java Card converters only accept old class files (Java 1.1 - 6), which needs JDK 8's javac.
+// The Java Card converters only accept old class files (Java 1.1 - 8), which needs JDK 8's javac.
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(8)
@@ -104,16 +119,19 @@ def convertCap = tasks.register('convertCap', JavaExec) {
     inputs.dir(gpApi)
     outputs.dir(converterOutput)
 
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(8) }
+    // 2.2.1 tools run on JDK 8, the 3.2.0 SDK tools need JDK 17+ : use the JVM running Gradle (17+ for Gradle 9)
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = sdk.javaRuntime == 8 ? JavaLanguageVersion.of(8) : JavaLanguageVersion.current()
+    }
     classpath = files(sdk.classpath.collect { "${jcKit}/${it}" })
     mainClass = sdk.mainClass
-    // jc.home is needed by the 3.x tools, which also write a java<n>.log file into user.home : keep it in build/
+    // jc.home is needed by some SDK tools, which may also write a java<n>.log file into user.home : keep it in build/
     def converterHome = layout.buildDirectory.dir('tmp/converter').get().asFile
     jvmArgs "-Djc.home=${jcKit}", "-Duser.home=${converterHome}"
 
-    def exportPath = "${jcKit}/api_export_files${File.pathSeparator}${gpApi}"
+    def exportPath = (sdk.exports.collect { "${jcKit}/${it}" } + ["${gpApi}"]).join(File.pathSeparator)
     argumentProviders.add({
-        ['-nobanner',
+        ['-nobanner'] + sdk.extraArgs + [
          '-classdir', classesDir.get().asFile.absolutePath,
          '-exportpath', exportPath,
          '-d', converterOutput.get().asFile.absolutePath,

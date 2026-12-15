@@ -3,7 +3,7 @@
 [![Build Status](https://travis-ci.org/bertrandmartel/aram-applet.svg?branch=master)](https://travis-ci.org/bertrandmartel/aram-applet)
 [![Coverage Status](https://coveralls.io/repos/github/bertrandmartel/aram-applet/badge.svg?branch=master)](https://coveralls.io/github/bertrandmartel/aram-applet?branch=master)
 
-JavaCard (3.0.4, or 2.2.1) implementation of Global Platform Access Rule Application Master (ARA-M) applet from [Secure Element Access Control v1.0 specification](https://globalplatform.org/specificationscard.asp).
+JavaCard (2.2.1 to 3.2.0) implementation of Global Platform Access Rule Application Master (ARA-M) applet from [Secure Element Access Control v1.0 specification](https://globalplatform.org/specificationscard.asp).
 
 ## What is this ?
 
@@ -49,7 +49,7 @@ More information : [seek-for-android Access Control wiki](https://github.com/see
 
 ## Setup
 
-Requirements : a JDK 17+ to run Gradle. The applet itself is compiled and converted with JDK 8 (Java Card 2.2.1 tools), which Gradle finds locally or downloads automatically.
+Requirements : a JDK 17+ to run Gradle (also used to run the Java Card 3.2.0 SDK converter). The applet itself is compiled with JDK 8 (the converters only accept Java 8 or older class files), which Gradle finds locally or downloads automatically.
 
 ```bash
 git clone https://github.com/bertrandmartel/aram-applet.git
@@ -63,10 +63,20 @@ git submodule update --init
 ./gradlew build
 ```
 
-The default target is **Java Card 3.0.4** (the CAP imports `javacard.framework` 1.5, so it only loads on cards with Java Card 3.0.4 or later). For older cards, build for Java Card 2.2.1 instead (same source code) :
+The default target is **Java Card 3.0.4**. Select another one with `-Pjavacard=<version>` (same source code) :
+
+| `-Pjavacard=` | SDK used | CAP imports `javacard.framework` |
+|---|---|---|
+| `2.2.1` | `jc221_kit` | 1.2 |
+| `3.0.4` (default) | `jc320v26.1_kit` (SDK 3.2.0) with `-target 3.0.4` | 1.5 |
+| `3.0.5` | `jc320v26.1_kit` with `-target 3.0.5` | 1.6 |
+| `3.1.0` (or `3.1`) | `jc320v26.1_kit` with `-target 3.1.0` | 1.8 |
+| `3.2.0` (or `3.2`) | `jc320v26.1_kit` with `-target 3.2.0` | 1.9 |
+
+A CAP file only loads on cards implementing at least the targeted Java Card version.
 
 ```bash
-./gradlew build -Pjavacard=2.2.1
+./gradlew build -Pjavacard=3.2.0
 ```
 
 * build & install with [GlobalPlatformPro](https://github.com/martinpaljak/GlobalPlatformPro) (will **replace** an existing instance)
