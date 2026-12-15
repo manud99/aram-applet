@@ -1,7 +1,5 @@
 language: java
-script: 
+script:
 - git submodule update --init --recursive
-- ./gradlew build jacocoTestReport
-jdk: oraclejdk8
-after_success:
-- ./gradlew jacocoRootReport coveralls
+- ./gradlew build
+jdk: openjdk17

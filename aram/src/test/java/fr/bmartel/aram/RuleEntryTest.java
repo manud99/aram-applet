@@ -109,11 +109,11 @@ public class RuleEntryTest {
      * @throws NoSuchFieldException
      * @throws IllegalAccessException
      */
-    private byte getAidLength(RuleEntry entry) throws NoSuchFieldException, IllegalAccessException {
+    private short getAidLength(RuleEntry entry) throws NoSuchFieldException, IllegalAccessException {
         Field f = TestUtils.getField(entry.getClass(), "aidLength");
         if (f == null)
             throw new NoSuchFieldException();
-        return f.getByte(entry);
+        return f.getShort(entry);
     }
 
     /**
@@ -124,11 +124,11 @@ public class RuleEntryTest {
      * @throws NoSuchFieldException
      * @throws IllegalAccessException
      */
-    private byte getHashLength(RuleEntry entry) throws NoSuchFieldException, IllegalAccessException {
+    private short getHashLength(RuleEntry entry) throws NoSuchFieldException, IllegalAccessException {
         Field f = TestUtils.getField(entry.getClass(), "hashLength");
         if (f == null)
             throw new NoSuchFieldException();
-        return f.getByte(entry);
+        return f.getShort(entry);
     }
 
     /**
@@ -139,11 +139,11 @@ public class RuleEntryTest {
      * @throws NoSuchFieldException
      * @throws IllegalAccessException
      */
-    private byte getRuleLength(RuleEntry entry) throws NoSuchFieldException, IllegalAccessException {
+    private short getRuleLength(RuleEntry entry) throws NoSuchFieldException, IllegalAccessException {
         Field f = TestUtils.getField(entry.getClass(), "ruleLength");
         if (f == null)
             throw new NoSuchFieldException();
-        return f.getByte(entry);
+        return f.getShort(entry);
     }
 
     /**

@@ -41,9 +41,9 @@ public class RuleEntry {
     private byte[] hash;
     private byte[] rule;
 
-    private byte aidLength;
-    private byte hashLength;
-    private byte ruleLength;
+    private short aidLength;
+    private short hashLength;
+    private short ruleLength;
 
     /**
      * init properties.
@@ -81,7 +81,7 @@ public class RuleEntry {
      * @param len length of aid to search
      * @return rune entry or null if not found
      */
-    static RuleEntry searchAid(byte[] buf, short ofs, byte len) {
+    static RuleEntry searchAid(byte[] buf, short ofs, short len) {
         for (RuleEntry re = first; re != null; re = re.next) {
             if (re.aidLength != len) continue;
             if (Util.arrayCompare(re.aid, (short) 0, buf, ofs, len) == 0)
@@ -100,7 +100,7 @@ public class RuleEntry {
      * @param hashLen length of the hash to search
      * @return rule entry or null if not found
      */
-    static RuleEntry searchAidHash(byte[] buf, short aidOfs, byte aidLen, short hashOfs, byte hashLen) {
+    static RuleEntry searchAidHash(byte[] buf, short aidOfs, short aidLen, short hashOfs, short hashLen) {
         for (RuleEntry re = first; re != null; re = re.next) {
             if (re.aidLength != aidLen || re.hashLength != hashLen) continue;
             if (Util.arrayCompare(re.aid, (short) 0, buf, aidOfs, aidLen) == 0 &&
@@ -122,7 +122,7 @@ public class RuleEntry {
      * @param ruleLen length of rule to search
      * @return rule entry or null if not found
      */
-    static RuleEntry searchAidHashRule(byte[] buf, short aidOfs, byte aidLen, short hashOfs, byte hashLen, short ruleOfs, byte ruleLen) {
+    static RuleEntry searchAidHashRule(byte[] buf, short aidOfs, short aidLen, short hashOfs, short hashLen, short ruleOfs, short ruleLen) {
         for (RuleEntry re = first; re != null; re = re.next) {
             if (re.aidLength != aidLen || re.hashLength != hashLen || re.ruleLength != ruleLen) continue;
             if (Util.arrayCompare(re.aid, (short) 0, buf, aidOfs, aidLen) == 0 &&
@@ -187,7 +187,7 @@ public class RuleEntry {
      * @param ofs offset for the aid
      * @param len length of aid
      */
-    static void deleteAid(byte[] buf, short ofs, byte len) {
+    static void deleteAid(byte[] buf, short ofs, short len) {
         RuleEntry re = searchAid(buf, ofs, len);
         while (re != null) {
             JCSystem.beginTransaction();
@@ -207,7 +207,7 @@ public class RuleEntry {
      * @param hashOfs offset for the hash
      * @param hashLen length of the hash
      */
-    static void deleteAidHash(byte[] buf, short aidOfs, byte aidLen, short hashOfs, byte hashLen) {
+    static void deleteAidHash(byte[] buf, short aidOfs, short aidLen, short hashOfs, short hashLen) {
         RuleEntry re = searchAidHash(buf, aidOfs, aidLen, hashOfs, hashLen);
         while (re != null) {
             JCSystem.beginTransaction();
@@ -229,7 +229,7 @@ public class RuleEntry {
      * @param ruleOfs offset for the rule
      * @param ruleLen length of tule
      */
-    static void deleteAidHashRule(byte[] buf, short aidOfs, byte aidLen, short hashOfs, byte hashLen, short ruleOfs, byte ruleLen) {
+    static void deleteAidHashRule(byte[] buf, short aidOfs, short aidLen, short hashOfs, short hashLen, short ruleOfs, short ruleLen) {
         RuleEntry re = searchAidHashRule(buf, aidOfs, aidLen, hashOfs, hashLen, ruleOfs, ruleLen);
         while (re != null) {
             JCSystem.beginTransaction();
@@ -295,7 +295,7 @@ public class RuleEntry {
      * @param ofs start offset for this buffer
      * @return total length of data in apdu buffer
      */
-    short getOffsetData(byte dataLength, byte[] data, byte[] buf, short ofs, short dataOffset, short dataOffsetMax) {
+    short getOffsetData(short dataLength, byte[] data, byte[] buf, short ofs, short dataOffset, short dataOffsetMax) {
         if (ofs >= dataOffset && ofs < dataOffsetMax) {
             if (dataLength <= (short) (dataOffsetMax - ofs)) {
                 Util.arrayCopy(data, (short) 0, buf, (short) (ofs - dataOffset), dataLength);
@@ -303,26 +303,30 @@ public class RuleEntry {
                 Util.arrayCopy(data, (short) 0, buf, (short) (ofs - dataOffset), (short) (dataOffsetMax - ofs));
             }
         } else {
-            if ((short) (ofs + dataLength) > dataOffset && (short) (ofs + dataLength) < dataOffsetMax) {
+            if (ofs < dataOffset && (short) (ofs + dataLength) > dataOffset) {
+                short end = (short) (ofs + dataLength);
+                if (end > dataOffsetMax) {
+                    end = dataOffsetMax;
+                }
                 Util.arrayCopy(data,
                         (short) (dataOffset - ofs),
                         buf,
                         (short) 0,
-                        (short) (dataLength - (dataOffset - ofs)));
+                        (short) (end - dataOffset));
             }
         }
         return (short) (ofs + dataLength);
     }
 
-    public byte getAidLength() {
+    public short getAidLength() {
         return aidLength;
     }
 
-    public byte getHashLength() {
+    public short getHashLength() {
         return hashLength;
     }
 
-    public byte getRuleLength() {
+    public short getRuleLength() {
         return ruleLength;
     }
 
@@ -337,7 +341,7 @@ public class RuleEntry {
      * @param ofs offset for the aid
      * @param len length of aid
      */
-    public void setAid(byte[] buf, short ofs, byte len) {
+    public void setAid(byte[] buf, short ofs, short len) {
         Util.arrayCopy(buf, ofs, aid, (short) 0, len);
         aidLength = len;
     }
@@ -349,7 +353,7 @@ public class RuleEntry {
      * @param ofs offset for the hash
      * @param len length of hash
      */
-    public void setHash(byte[] buf, short ofs, byte len) {
+    public void setHash(byte[] buf, short ofs, short len) {
         Util.arrayCopy(buf, ofs, hash, (short) 0, len);
         hashLength = len;
     }
@@ -361,7 +365,7 @@ public class RuleEntry {
      * @param ofs offset for the rule
      * @param len length of rule
      */
-    public void setRule(byte[] buf, short ofs, byte len) {
+    public void setRule(byte[] buf, short ofs, short len) {
         Util.arrayCopy(buf, ofs, rule, (short) 0, len);
         ruleLength = len;
     }

@@ -24,57 +24,112 @@
 package fr.bmartel.aram;
 
 /**
- * Functions used to generate ARAM data object data from a Rule Entry object, from Global Platform spec : Secure Element Access Control Version 1.0.
+ * Functions used to generate ARAM data objects from a Rule Entry object, from Global Platform spec : Secure Element Access Control Version 1.0.
  * <p>
- * This includes the management of streaming used for GET NEXT request
+ * All build functions write into a "window" of a virtual output stream: a byte at logical position {@code pos}
+ * is written to {@code buf[pos - dataOffset]} only if {@code dataOffset <= pos < dataOffsetMax}. This is what
+ * allows GET DATA [ALL] / [NEXT] to stream an arbitrary number of rules through the APDU buffer without a
+ * dedicated RAM buffer. Calling a build function with an empty window ({@code dataOffset == dataOffsetMax}) writes
+ * nothing and only returns the encoded length.
+ * <p>
+ * Lengths are BER-TLV encoded: short form for 0..127, {@code 0x81 xx} for 128..255.
  */
 public class AramUtils {
+
+    public final static byte TAG_REF_AR_DO = (byte) 0xE2;
+    public final static byte TAG_REF_DO = (byte) 0xE1;
+    public final static byte TAG_AR_DO = (byte) 0xE3;
+    public final static byte TAG_AID_REF_DO = (byte) 0x4F;
+    public final static byte TAG_HASH_REF_DO = (byte) 0xC1;
+
+    /**
+     * Write a single byte into the output window.
+     *
+     * @return next logical position
+     */
+    static short putByte(short dataOffset, short dataOffsetMax, byte[] buf, short pos, byte value) {
+        if (pos >= dataOffset && pos < dataOffsetMax) {
+            buf[(short) (pos - dataOffset)] = value;
+        }
+        return (short) (pos + 1);
+    }
+
+    /**
+     * Number of bytes needed to BER-encode a length (len must be < 256).
+     */
+    public static short lengthSize(short len) {
+        return (len > (short) 0x7F) ? (short) 2 : (short) 1;
+    }
+
+    /**
+     * Total size of a TLV with a 1-byte tag and a value of the given length.
+     */
+    public static short tlvSize(short len) {
+        return (short) (1 + lengthSize(len) + len);
+    }
+
+    /**
+     * Write a BER-TLV length (len must be < 256) into the output window.
+     *
+     * @return next logical position
+     */
+    public static short putLength(short dataOffset, short dataOffsetMax, byte[] buf, short pos, short len) {
+        if (len > (short) 0x7F) {
+            pos = putByte(dataOffset, dataOffsetMax, buf, pos, (byte) 0x81);
+        }
+        return putByte(dataOffset, dataOffsetMax, buf, pos, (byte) len);
+    }
+
+    private static short putHeader(short dataOffset, short dataOffsetMax, byte[] buf, short pos, byte tag, short len) {
+        pos = putByte(dataOffset, dataOffsetMax, buf, pos, tag);
+        return putLength(dataOffset, dataOffsetMax, buf, pos, len);
+    }
+
+    /**
+     * Length of the value of the REF-DO of this entry (AID-REF-DO + Hash-REF-DO).
+     */
+    static short refDoValueLength(RuleEntry entry) {
+        return (short) (tlvSize(entry.getAidLength()) + tlvSize(entry.getHashLength()));
+    }
+
+    /**
+     * Length of the value of the REF-AR-DO of this entry (REF-DO + AR-DO).
+     */
+    static short refArDoValueLength(RuleEntry entry) {
+        return (short) (tlvSize(refDoValueLength(entry)) + tlvSize(entry.getRuleLength()));
+    }
 
     /**
      * Convert a RuleEntry object to a REF-AR-DO data object.
      * <p>
      * reference : Secure Element Access control spec p46
      *
-     * @param buf   apdu buffer
-     * @param ofs   offset
-     * @param entry rule entry
-     * @return length of REF-AR-DO payload
+     * @param dataOffset    start of the output window
+     * @param dataOffsetMax end of the output window (exclusive)
+     * @param buf           apdu buffer
+     * @param ofs           logical offset at which this object starts
+     * @param entry         rule entry
+     * @return total length of REF-AR-DO (tag + length + value)
      */
-    public static byte buildRefArDo(short dataOffset, short dataOffsetMax, byte[] buf, short ofs, RuleEntry entry) {
-        if (ofs >= dataOffset && ofs < dataOffsetMax) {
-            buf[(short) (ofs - dataOffset)] = (byte) 0xE2;
-        }
-        ofs++;
-        byte refDoLen = buildRefDo(dataOffset, dataOffsetMax, buf, (short) (ofs + 1), entry);
-        byte arDoLen = buildArDo(dataOffset, dataOffsetMax, buf, (short) (ofs + refDoLen + 1), entry);
-        if (ofs >= dataOffset && ofs < dataOffsetMax) {
-            buf[(short) (ofs - dataOffset)] = (byte) (refDoLen + arDoLen);
-        }
-        return (byte) (refDoLen + arDoLen + 2);
+    public static short buildRefArDo(short dataOffset, short dataOffsetMax, byte[] buf, short ofs, RuleEntry entry) {
+        short pos = putHeader(dataOffset, dataOffsetMax, buf, ofs, TAG_REF_AR_DO, refArDoValueLength(entry));
+        pos += buildRefDo(dataOffset, dataOffsetMax, buf, pos, entry);
+        pos += buildArDo(dataOffset, dataOffsetMax, buf, pos, entry);
+        return (short) (pos - ofs);
     }
-
 
     /**
      * Convert a RuleEntry object to a REF-DO data object.
      * <p>
      * reference : Secure Element Access control spec p46
      *
-     * @param buf   apdu buffer
-     * @param ofs   offset
-     * @param entry rule entry
-     * @return length of REF-DO payload
+     * @return total length of REF-DO (tag + length + value)
      */
-    public static byte buildRefDo(short dataOffset, short dataOffsetMax, byte[] buf, short ofs, RuleEntry entry) {
-        if (ofs >= dataOffset && ofs < dataOffsetMax) {
-            buf[(short) (ofs - dataOffset)] = (byte) 0xE1;
-        }
-        ofs++;
-        byte aidRefDoLen = buildAidRefDo(dataOffset, dataOffsetMax, buf, (short) (ofs + 1), entry);
-        byte hashRefDoLen = buildHashRefDo(dataOffset, dataOffsetMax, buf, (short) (ofs + aidRefDoLen + 1), entry);
-        if (ofs >= dataOffset && ofs < dataOffsetMax) {
-            buf[(short) (ofs - dataOffset)] = (byte) (aidRefDoLen + hashRefDoLen);
-        }
-        return (byte) (aidRefDoLen + hashRefDoLen + 2);
+    public static short buildRefDo(short dataOffset, short dataOffsetMax, byte[] buf, short ofs, RuleEntry entry) {
+        short pos = putHeader(dataOffset, dataOffsetMax, buf, ofs, TAG_REF_DO, refDoValueLength(entry));
+        pos += buildAidRefDo(dataOffset, dataOffsetMax, buf, pos, entry);
+        pos += buildHashRefDo(dataOffset, dataOffsetMax, buf, pos, entry);
+        return (short) (pos - ofs);
     }
 
     /**
@@ -82,22 +137,12 @@ public class AramUtils {
      * <p>
      * reference : Secure Element Access control spec p47
      *
-     * @param buf   apdu buffer
-     * @param ofs   offset
-     * @param entry rule entry
-     * @return length of AR-DO payload
+     * @return total length of AR-DO (tag + length + value)
      */
-    public static byte buildArDo(short dataOffset, short dataOffsetMax, byte[] buf, short ofs, RuleEntry entry) {
-        if (ofs >= dataOffset && ofs < dataOffsetMax) {
-            buf[(short) (ofs - dataOffset)] = (byte) 0xE3;
-        }
-        ofs++;
-        if (ofs >= dataOffset && ofs < dataOffsetMax) {
-            buf[(short) (ofs - dataOffset)] = entry.getRuleLength();
-        }
-        ofs++;
-        entry.getRule(buf, ofs, dataOffset, dataOffsetMax);
-        return (byte) (entry.getRuleLength() + 2);
+    public static short buildArDo(short dataOffset, short dataOffsetMax, byte[] buf, short ofs, RuleEntry entry) {
+        short pos = putHeader(dataOffset, dataOffsetMax, buf, ofs, TAG_AR_DO, entry.getRuleLength());
+        pos = entry.getRule(buf, pos, dataOffset, dataOffsetMax);
+        return (short) (pos - ofs);
     }
 
     /**
@@ -105,44 +150,24 @@ public class AramUtils {
      * <p>
      * reference : Secure Element Access control spec p45
      *
-     * @param buf   apdu buffer
-     * @param ofs   offset
-     * @param entry rule entry
-     * @return length of AID-REF-DO payload
+     * @return total length of AID-REF-DO (tag + length + value)
      */
-    public static byte buildAidRefDo(short dataOffset, short dataOffsetMax, byte[] buf, short ofs, RuleEntry entry) {
-        if (ofs >= dataOffset && ofs < dataOffsetMax) {
-            buf[(short) (ofs - dataOffset)] = (byte) 0x4F;
-        }
-        ofs++;
-        if (ofs >= dataOffset && ofs < dataOffsetMax) {
-            buf[(short) (ofs - dataOffset)] = entry.getAidLength();
-        }
-        ofs++;
-        entry.getAid(buf, ofs, dataOffset, dataOffsetMax);
-        return (byte) (entry.getAidLength() + 2);
+    public static short buildAidRefDo(short dataOffset, short dataOffsetMax, byte[] buf, short ofs, RuleEntry entry) {
+        short pos = putHeader(dataOffset, dataOffsetMax, buf, ofs, TAG_AID_REF_DO, entry.getAidLength());
+        pos = entry.getAid(buf, pos, dataOffset, dataOffsetMax);
+        return (short) (pos - ofs);
     }
 
     /**
-     * Convert a RuleEntry object to a HASH-REF-DO data object.
+     * Convert a RuleEntry object to a Hash-REF-DO data object.
      * <p>
      * reference : Secure Element Access control spec p46
      *
-     * @param buf   apdu buffer
-     * @param ofs   offset
-     * @param entry rule entry
-     * @return length of HASH-REF-DO payload
+     * @return total length of Hash-REF-DO (tag + length + value)
      */
-    public static byte buildHashRefDo(short dataOffset, short dataOffsetMax, byte[] buf, short ofs, RuleEntry entry) {
-        if (ofs >= dataOffset && ofs < dataOffsetMax) {
-            buf[(short) (ofs - dataOffset)] = (byte) 0xC1;
-        }
-        ofs++;
-        if (ofs >= dataOffset && ofs < dataOffsetMax) {
-            buf[(short) (ofs - dataOffset)] = entry.getHashLength();
-        }
-        ofs++;
-        entry.getHash(buf, ofs, dataOffset, dataOffsetMax);
-        return (byte) (entry.getHashLength() + 2);
+    public static short buildHashRefDo(short dataOffset, short dataOffsetMax, byte[] buf, short ofs, RuleEntry entry) {
+        short pos = putHeader(dataOffset, dataOffsetMax, buf, ofs, TAG_HASH_REF_DO, entry.getHashLength());
+        pos = entry.getHash(buf, pos, dataOffset, dataOffsetMax);
+        return (short) (pos - ofs);
     }
 }

@@ -23,7 +23,6 @@
  */
 package fr.bmartel.aram.util;
 
-import apdu4j.HexUtils;
 import fr.bmartel.aram.AccessRuleMaster;
 import fr.bmartel.aram.JavaCardTest;
 
@@ -32,7 +31,9 @@ import javax.smartcardio.CommandAPDU;
 import javax.smartcardio.ResponseAPDU;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -139,9 +140,9 @@ public class TestUtils {
      */
     public static ResponseAPDU sendCmdBatch(JavaCardTest card, byte[] cmd, byte[] data, int expectedSw, byte[] expectedResponse) throws CardException {
         CommandAPDU commandAPDU = new CommandAPDU(TestUtils.buildApdu(cmd, data));
-        System.out.println("> " + HexUtils.bin2hex(commandAPDU.getBytes()));
+        System.out.println("> " + bin2hex(commandAPDU.getBytes()));
         ResponseAPDU response = card.transmitCommand(commandAPDU);
-        System.out.println("< " + HexUtils.bin2hex(response.getBytes()));
+        System.out.println("< " + bin2hex(response.getBytes()));
         assertEquals(expectedSw, response.getSW());
         if (expectedResponse != null) {
             assertArrayEquals(expectedResponse, response.getData());
@@ -149,54 +150,110 @@ public class TestUtils {
         return response;
     }
 
+    public static String bin2hex(byte[] data) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : data) {
+            sb.append(String.format("%02X", b));
+        }
+        return sb.toString();
+    }
+
+    public static byte[] hex2bin(String hex) {
+        hex = hex.replaceAll("[^0-9A-Fa-f]", "");
+        byte[] out = new byte[hex.length() / 2];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16);
+        }
+        return out;
+    }
+
     /**
-     * return the chunk of data required (with chunk size of AccessRuleMaster.APDU_CHUNK max) from the input index.
-     * This is used to check the data expected by the next method for the "index + 1" call.
+     * BER-TLV encoding of a length.
+     */
+    public static byte[] berLength(int length) {
+        if (length < 0x80) {
+            return new byte[]{(byte) length};
+        } else if (length <= 0xFF) {
+            return new byte[]{(byte) 0x81, (byte) length};
+        } else {
+            return new byte[]{(byte) 0x82, (byte) (length >> 8), (byte) length};
+        }
+    }
+
+    /**
+     * Build a BER-TLV with a single byte tag.
+     */
+    public static byte[] tlv(int tag, byte[]... value) {
+        byte[] v = concatByteArray(value);
+        return concatByteArray(new byte[]{(byte) tag}, berLength(v.length), v);
+    }
+
+    /**
+     * Full Response-ALL-REF-AR-DO stream (FF40 L data) for the given concatenated REF-AR-DOs.
+     */
+    public static byte[] getAllStream(byte[] data) {
+        return concatByteArray(new byte[]{(byte) 0xFF, (byte) 0x40}, berLength(data.length), data);
+    }
+
+    /**
+     * return the chunk of data expected in the response of GET DATA [ALL] (index 0) or of the index-th
+     * GET DATA [NEXT], for the given concatenated REF-AR-DOs.
      *
-     * @param index
-     * @param resp
-     * @return
+     * @param index chunk index
+     * @param resp  concatenated REF-AR-DOs
+     * @return expected response data
      */
     public static byte[] checkList(int index, byte[] resp) {
-        int length = resp.length;
+        byte[] stream = getAllStream(resp);
+        int start = index * AccessRuleMaster.APDU_CHUNK;
+        int end = Math.min(start + AccessRuleMaster.APDU_CHUNK, stream.length);
+        return Arrays.copyOfRange(stream, start, end);
+    }
 
-        int offset = 0;
-        if (length < 0xFFFF) {
-            offset = 5;
+    /**
+     * Number of chunks (GET ALL + GET NEXT) needed to retrieve the given concatenated REF-AR-DOs.
+     */
+    public static int chunkCount(byte[] resp) {
+        int len = getAllStream(resp).length;
+        return (len + AccessRuleMaster.APDU_CHUNK - 1) / AccessRuleMaster.APDU_CHUNK;
+    }
+
+    /**
+     * Read all rules with GET DATA [ALL] + GET DATA [NEXT] and split them into REF-AR-DO TLVs.
+     */
+    public static List<byte[]> readAllRules(JavaCardTest card, byte[] cmdGetAll, byte[] cmdGetNext) throws CardException {
+        ResponseAPDU response = card.transmitCommand(new CommandAPDU(buildApdu(cmdGetAll, new byte[]{})));
+        assertEquals(0x9000, response.getSW());
+        byte[] data = response.getData();
+        // FF 40 + length
+        int ofs = 2;
+        int length = data[ofs++] & 0xFF;
+        if (length == 0x81) {
+            length = data[ofs++] & 0xFF;
+        } else if (length == 0x82) {
+            length = ((data[ofs] & 0xFF) << 8) | (data[ofs + 1] & 0xFF);
+            ofs += 2;
         }
-
-        byte[] expected = new byte[AccessRuleMaster.APDU_CHUNK - offset];
-
-        if (resp.length > AccessRuleMaster.APDU_CHUNK) {
-            System.arraycopy(resp, 0, expected, 0, AccessRuleMaster.APDU_CHUNK - offset);
-        } else {
-            expected = resp;
+        byte[] stream = Arrays.copyOfRange(data, ofs, data.length);
+        while (stream.length < length) {
+            response = card.transmitCommand(new CommandAPDU(buildApdu(cmdGetNext, new byte[]{})));
+            assertEquals(0x9000, response.getSW());
+            stream = concatByteArray(stream, response.getData());
         }
+        assertEquals(length, stream.length);
 
-        if (index == 0) {
-            if (length < 0x80) {
-                return TestUtils.concatByteArray(new byte[]{
-                        (byte) 0xFF, (byte) 0x40, (byte) length
-                }, expected);
-            } else if (length < 0xFF) {
-                return TestUtils.concatByteArray(new byte[]{
-                        (byte) 0xFF, (byte) 0x40, (byte) 0x81, (byte) length
-                }, expected);
-            } else if (length < 0xFFFF) {
-                return TestUtils.concatByteArray(new byte[]{
-                        (byte) 0xFF, (byte) 0x40, (byte) 0x82, (byte) ((length >> 8) & 0xFF), (byte) (length & 0xFF)
-                }, expected);
+        List<byte[]> rules = new ArrayList<byte[]>();
+        int i = 0;
+        while (i < stream.length) {
+            int start = i;
+            i++; // tag E2
+            int len = stream[i++] & 0xFF;
+            if (len == 0x81) {
+                len = stream[i++] & 0xFF;
             }
-        } else if (length < 0xFFFF) {
-            if (index != (length / AccessRuleMaster.APDU_CHUNK)) {
-                expected = new byte[AccessRuleMaster.APDU_CHUNK];
-                System.arraycopy(resp, (index * AccessRuleMaster.APDU_CHUNK) - 5, expected, 0, expected.length);
-            } else {
-                expected = new byte[length % AccessRuleMaster.APDU_CHUNK + 5];
-                System.arraycopy(resp, (index * AccessRuleMaster.APDU_CHUNK) - 5, expected, 0, expected.length);
-            }
-            return expected;
+            i += len;
+            rules.add(Arrays.copyOfRange(stream, start, i));
         }
-        return null;
+        return rules;
     }
 }

@@ -1,7 +1,5 @@
 package fr.bmartel.aram;
 
-import apdu4j.LoggingCardTerminal;
-import apdu4j.TerminalManager;
 import com.licel.jcardsim.smartcardio.CardSimulator;
 import com.licel.jcardsim.utils.AIDUtil;
 import javacard.framework.AID;
@@ -13,8 +11,6 @@ import org.junit.runners.Suite.SuiteClasses;
 
 import javax.smartcardio.*;
 import javax.smartcardio.CardTerminals.State;
-import java.io.OutputStream;
-import java.security.NoSuchAlgorithmException;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -34,61 +30,20 @@ public class TestSuite {
 
     private static Card mCard;
 
-    private static Card initGp() {
-
-        try {
-            TerminalFactory tf = TerminalManager.getTerminalFactory(null);
-
-            CardTerminals terminals = tf.terminals();
-
-            System.out.println("# Detected readers from " + tf.getProvider().getName());
-            for (CardTerminal term : terminals.list()) {
-                System.out.println((term.isCardPresent() ? "[*] " : "[ ] ") + term.getName());
-            }
-
-            // Select terminal(s) to work on
-            List<CardTerminal> do_readers;
-            do_readers = terminals.list(State.CARD_PRESENT);
-
-            if (do_readers.size() == 0) {
-                fail("No smart card readers with a card found");
-            }
-            // Work all readers
-            for (CardTerminal reader : do_readers) {
-                if (do_readers.size() > 1) {
-                    System.out.println("# " + reader.getName());
-                }
-
-                OutputStream o = null;
-                reader = LoggingCardTerminal.getInstance(reader, o);
-
-                Card card = null;
-                // Establish connection
-                try {
-                    card = reader.connect("*");
-                    // Use use apdu4j which by default uses jnasmartcardio
-                    // which uses real SCardBeginTransaction
-                    card.beginExclusive();
-
-                    return card;
-
-                } catch (CardException e) {
-                    System.err.println("Could not connect to " + reader.getName() + ": " + TerminalManager.getExceptionMessage(e));
-                    continue;
-                }
-            }
-        } catch (CardException e) {
-            // Sensible wrapper for the different PC/SC exceptions
-            if (TerminalManager.getExceptionMessage(e) != null) {
-                System.out.println("PC/SC failure: " + TerminalManager.getExceptionMessage(e));
-            } else {
-                e.printStackTrace(); // TODO: remove
-                fail("CardException, terminating");
-            }
-        } catch (NoSuchAlgorithmException e) {
-            e.printStackTrace();
+    /**
+     * Connect to the first PC/SC reader with a card present.
+     */
+    private static Card initCard() throws CardException {
+        TerminalFactory tf = TerminalFactory.getDefault();
+        List<CardTerminal> readers = tf.terminals().list(State.CARD_PRESENT);
+        if (readers.isEmpty()) {
+            fail("No smart card readers with a card found");
         }
-        return null;
+        CardTerminal reader = readers.get(0);
+        System.out.println("# Using reader " + reader.getName());
+        Card card = reader.connect("*");
+        card.beginExclusive();
+        return card;
     }
 
     @BeforeClass
@@ -97,7 +52,7 @@ public class TestSuite {
             return;
         }
         if (System.getProperty("testMode") != null && System.getProperty("testMode").equals("smartcard")) {
-            mCard = initGp();
+            mCard = initCard();
             CommandAPDU c = new CommandAPDU(AIDUtil.select(APPLET_AID));
             ResponseAPDU response = mCard.getBasicChannel().transmit(c);
             assertEquals(0x9000, response.getSW());
