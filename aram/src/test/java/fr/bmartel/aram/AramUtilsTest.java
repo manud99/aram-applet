@@ -239,4 +239,29 @@ public class AramUtilsTest {
     public void refArDoOverflow3Test() throws CardException {
         overflowTest((short) (AccessRuleMaster.APDU_CHUNK - 10), ObjectType.REF_AR_DO);
     }
+
+    @Test
+    public void sizeMatchesBuiltLength() {
+        byte[] data = new byte[AccessRuleMaster.APDU_CHUNK];
+        assertEquals(VALID_REF_AR_DO.length, AramUtils.refArDoSize(entry));
+        assertEquals(AramUtils.buildRefArDo(DEFAULT_DATA_OFFSET, DEFAULT_DATA_OFFSET_MAX, data, (short) 0, entry), AramUtils.refArDoSize(entry));
+        assertEquals(AramConstTest.VALID_AR_DO.length, AramUtils.arDoSize(entry));
+        assertEquals(AramUtils.buildArDo(DEFAULT_DATA_OFFSET, DEFAULT_DATA_OFFSET_MAX, data, (short) 0, entry), AramUtils.arDoSize(entry));
+    }
+
+    @Test
+    public void sizeMatchesBuiltLengthLongRule() {
+        // 163 bytes rule : BER long form (81 xx) for AR-DO and REF-AR-DO
+        byte[] rule = new byte[AccessRuleMaster.SIZE_RULE];
+        rule[0] = (byte) 0xD0;
+        rule[1] = (byte) 0x81;
+        rule[2] = (byte) 0xA0;
+        entry.setRule(rule, (short) 0, AccessRuleMaster.SIZE_RULE);
+        byte[] data = new byte[AccessRuleMaster.APDU_CHUNK];
+        short built = AramUtils.buildRefArDo(DEFAULT_DATA_OFFSET, DEFAULT_DATA_OFFSET_MAX, data, (short) 0, entry);
+        assertEquals(built, AramUtils.refArDoSize(entry));
+        assertEquals((byte) 0x81, data[1]);
+        assertEquals(3 + AccessRuleMaster.SIZE_RULE, AramUtils.arDoSize(entry));
+        assertEquals(AramUtils.buildArDo(DEFAULT_DATA_OFFSET, DEFAULT_DATA_OFFSET_MAX, data, (short) 0, entry), AramUtils.arDoSize(entry));
+    }
 }

@@ -220,7 +220,7 @@ public class AccessRuleMaster extends Applet implements Application {
     private void processGetAll(APDU apdu, byte[] buf) {
         short total = 0;
         for (RuleEntry entry = RuleEntry.getFirst(); entry != null; entry = entry.getNext()) {
-            short size = AramUtils.buildRefArDo((short) 0, (short) 0, buf, (short) 0, entry);
+            short size = AramUtils.refArDoSize(entry);
             if (size > (short) (MAX_STREAM - total)) {
                 ISOException.throwIt(ISO7816.SW_FILE_FULL);
             }
@@ -310,7 +310,7 @@ public class AccessRuleMaster extends Applet implements Application {
             pos = 3;
         } else {
             short max = (short) buf.length;
-            short arDoLen = AramUtils.buildArDo((short) 0, (short) 0, buf, (short) 0, re);
+            short arDoLen = AramUtils.arDoSize(re);
             pos = AramUtils.putLength((short) 0, max, buf, (short) 2, arDoLen);
             pos += AramUtils.buildArDo((short) 0, max, buf, pos, re);
         }

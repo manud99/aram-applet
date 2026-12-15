@@ -29,8 +29,8 @@ package fr.bmartel.aram;
  * All build functions write into a "window" of a virtual output stream: a byte at logical position {@code pos}
  * is written to {@code buf[pos - dataOffset]} only if {@code dataOffset <= pos < dataOffsetMax}. This is what
  * allows GET DATA [ALL] / [NEXT] to stream an arbitrary number of rules through the APDU buffer without a
- * dedicated RAM buffer. Calling a build function with an empty window ({@code dataOffset == dataOffsetMax}) writes
- * nothing and only returns the encoded length.
+ * dedicated RAM buffer. Use {@link #refArDoSize} / {@link #arDoSize} to get the encoded length of an object without
+ * writing it.
  * <p>
  * Lengths are BER-TLV encoded: short form for 0..127, {@code 0x81 xx} for 128..255.
  */
@@ -97,6 +97,20 @@ public class AramUtils {
      */
     static short refArDoValueLength(RuleEntry entry) {
         return (short) (tlvSize(refDoValueLength(entry)) + tlvSize(entry.getRuleLength()));
+    }
+
+    /**
+     * Total encoded size of the REF-AR-DO of this entry (tag + length + value), as written by {@link #buildRefArDo}.
+     */
+    public static short refArDoSize(RuleEntry entry) {
+        return tlvSize(refArDoValueLength(entry));
+    }
+
+    /**
+     * Total encoded size of the AR-DO of this entry (tag + length + value), as written by {@link #buildArDo}.
+     */
+    public static short arDoSize(RuleEntry entry) {
+        return tlvSize(entry.getRuleLength());
     }
 
     /**
